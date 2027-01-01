@@ -193,13 +193,35 @@ class AppController extends ChangeNotifier {
       }
       try {
         final fresh = await api.inquiry(code);
-        refreshed.add({...cached, ...fresh, 'public_code': code});
+        final capability = cached['followupToken']?.toString() ?? '';
+        dynamic messages = cached['messages'];
+        if (capability.isNotEmpty) {
+          try { messages = await api.inquiryFollowups(code, capability); }
+          on ApiException { /* Keep the last successfully synced private messages. */ }
+        }
+        refreshed.add({...cached, ...fresh, 'public_code': code, 'messages': messages});
       } on ApiException {
         refreshed.add(cached);
       }
     }
     inquiries = refreshed;
     await store.saveInquiries(inquiries);
+  }
+
+  Future<String?> sendInquiryFollowup(Map<String, dynamic> item, String message) async {
+    final code = item['public_code']?.toString() ?? '';
+    final capability = item['followupToken']?.toString() ?? '';
+    if (code.isEmpty || capability.isEmpty) return 'لا يتوفر رمز متابعة خاص لهذا السؤال القديم.';
+    try {
+      final messages = await api.inquiryFollowups(code, capability, message: message.trim());
+      inquiries = inquiries.map((raw) {
+        final value = Map<String, dynamic>.from(raw as Map);
+        return value['public_code'] == code ? {...value, 'messages': messages} : value;
+      }).toList();
+      await store.saveInquiries(inquiries);
+      notifyListeners();
+      return null;
+    } on ApiException catch (error) { return error.message; }
   }
 
   Future<String?> sendInquiry({

@@ -7,7 +7,7 @@ const toast = message => { const e=$('#toast'); e.textContent=message;e.classLis
 const dateText = value => value ? new Intl.DateTimeFormat('ar-SY',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : 'غير محدد';
 const arabicNumber = value => Number(value).toLocaleString('ar-SY',{useGrouping:false});
 const examCountText = count => count===0?'لا توجد امتحانات':count===1?'امتحان واحد':count===2?'امتحانان':count<=10?`${arabicNumber(count)} امتحانات`:`${arabicNumber(count)} امتحانًا`;
-let home,currentStudentExamId=null,studentProfileData=null,timerId,publicQuizId=null,answerTopic='all',examIntegrityCleanup=()=>{},examFinalizing=false,activeDraftKey='';
+let home,currentStudentExamId=null,studentProfileData=null,timerId,publicQuizId=null,answerTopic='all',publishedAnswersOffset=0,examIntegrityCleanup=()=>{},examFinalizing=false,activeDraftKey='';
 const manaraChannel='BroadcastChannel' in window?new BroadcastChannel('manara-updates'):null;
 
 const FONT_SIZE_KEY='reading-program-font-size';
@@ -67,7 +67,7 @@ async function refreshBooks(){
 
 async function loadHome(){
   try{
-    home=await api('/api/public/home'); const s=home.settings;
+    home=await api('/api/public/home'); publishedAnswersOffset=(home.answers||[]).length; const s=home.settings;
     platformTitle=s.page_title||'برنامج القراءة الفردية'; $('#brandTitle').textContent=platformTitle;$('#footerTitle').textContent=platformTitle;$('#brandSheikh').textContent=s.sheikh_name;$('#welcomeTitle').textContent=s.welcome;$('#bioText').textContent=s.bio;showPublicView();
     renderBooks();
     $('#topicsGrid').innerHTML=home.topics.length?home.topics.map(t=>`<label class="topic-door"><input type="radio" name="topicId" value="${t.id}" required><span class="topic-door-card"><b class="topic-icon">${escapeHtml(t.icon||'◈')}</b><strong>${escapeHtml(t.name)}</strong><small>${escapeHtml(t.description||'')}</small><em dir="ltr">${escapeHtml(t.code)}</em></span></label>`).join(''):'<div class="muted">لا توجد أبواب متاحة الآن.</div>';
@@ -97,8 +97,10 @@ window.addEventListener('focus',refreshBooks);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBooks()});
 function renderAnswers(){
   const answers=(home?.answers||[]).filter(answer=>answerTopic==='all'||answer.topic_code===answerTopic);
-  $('#answersList').innerHTML=answers.length?answers.map(a=>`<article class="answer-item"><div class="answer-meta"><span>${escapeHtml(a.topic_icon||'◈')} ${escapeHtml(a.topic_name||'أخرى')}</span><small>${a.gender==='woman'?'سؤال من امرأة':'سؤال من رجل'} · <b dir="ltr">${escapeHtml(a.public_code)}</b></small></div><p>${escapeHtml(a.question)}</p><p class="answer"><b>جواب الشيخ:</b> ${escapeHtml(a.answer)}</p></article>`).join(''):'<div class="answer-item">لا توجد إجابات منشورة في هذا الباب حتى الآن.</div>';
+  $('#morePublishedAnswers').hidden=(home?.answers||[]).length<60 || home?.answersComplete===true;
+  $('#answersList').innerHTML=answers.length?answers.map(a=>`<article class="answer-item"><div class="answer-meta"><span>${escapeHtml(a.topic_icon||'◈')} ${escapeHtml(a.topic_name||'أخرى')}${a.published_number?` · سؤال رقم ${escapeHtml(a.published_number)}`:''}</span><small>${a.gender==='woman'?'سؤال من امرأة':'سؤال من رجل'} · <b dir="ltr">${escapeHtml(a.public_code)}</b></small></div><p><b>السؤال:</b> ${escapeHtml(a.question)}</p><p class="answer"><b>جواب الشيخ:</b> ${escapeHtml(a.answer)}</p></article>`).join(''):'<div class="answer-item">لا توجد إجابات منشورة في هذا الباب حتى الآن.</div>';
 }
+$('#morePublishedAnswers').onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{const page=await api(`/api/public/answers?offset=${publishedAnswersOffset}`),known=new Set(home.answers.map(item=>item.public_code));publishedAnswersOffset+=(page.answers||[]).length;home.answers.push(...(page.answers||[]).filter(item=>!known.has(item.public_code)&&known.add(item.public_code)));home.answersComplete=!page.hasMore;renderAnswers()}catch(error){toast(error.message)}finally{button.disabled=false}};
 function safeSocial(value,prefix){return /^https:\/\//i.test(value)?escapeHtml(value):prefix+encodeURIComponent(value.replace(/^@|\D/g,m=>prefix.includes('wa')?'':m));}
 
 $('#menuButton').addEventListener('click',()=>{const open=$('#publicNav').classList.toggle('open');$('#menuButton').setAttribute('aria-expanded',String(open))});
@@ -262,3 +264,17 @@ $('#studentCode').value=savedStudentCode();
 showSavedRegistration();
 loadHome();
 refreshStudentProfile();
+
+// Follow-ups are private and use a separate capability saved at question creation.
+const lookupFollowupObserver=new MutationObserver(()=>{
+  const root=$('#lookupResult'),code=$('#lookupCode').value.trim().toUpperCase(),capability=localStorage.getItem(`manara-inquiry-private-${code}`);
+  if(!root.querySelector('.answer-meta')||root.querySelector('[data-private-followup]'))return;
+  const panel=document.createElement('section');panel.dataset.privateFollowup='true';root.append(panel);
+  if(!capability){panel.textContent='الأسئلة القديمة أو المرسلة من جهاز آخر لا تملك رمز متابعة خاصًا هنا. يمكنك إرسال سؤال جديد.';return;}
+  panel.innerHTML='<h4>التعقيبات الخاصة</h4><div class="followup-messages">جارٍ التحميل…</div><form class="followup-form"><label>تعقيبك للشيخ<textarea maxlength="2000" required></textarea></label><button class="button primary small">إرسال التعقيب</button><p class="followup-error"></p></form>';
+  const messages=panel.querySelector('.followup-messages'),form=panel.querySelector('form'),error=panel.querySelector('.followup-error');
+  const load=async(message)=>{const options={headers:{'X-Manara-Inquiry-Token':capability}};if(message){options.method='POST';options.body=JSON.stringify({message})}const data=await api(`/api/public/inquiries/${encodeURIComponent(code)}/followups`,options);messages.innerHTML=(data.messages||[]).map(item=>`<p><b>${item.author==='sheikh'?'رد الشيخ':'تعقيبك'}:</b> ${escapeHtml(item.message)}</p>`).join('')||'<p>لا توجد تعقيبات بعد.</p>';};
+  load().catch(e=>{messages.textContent=e.message});
+  form.onsubmit=async event=>{event.preventDefault();const field=form.querySelector('textarea'),button=form.querySelector('button');button.disabled=true;error.textContent='';try{await load(field.value.trim());field.value='';error.textContent='تم إرسال التعقيب.'}catch(e){error.textContent=e.message}finally{button.disabled=false}};
+});
+lookupFollowupObserver.observe($('#lookupResult'),{childList:true});

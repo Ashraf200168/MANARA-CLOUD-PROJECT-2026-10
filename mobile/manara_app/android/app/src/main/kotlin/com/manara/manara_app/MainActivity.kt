@@ -1,6 +1,7 @@
 package com.manara.manara_app
 
 import android.content.ContentValues
+import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -20,6 +21,16 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             FILES_CHANNEL,
         ).setMethodCallHandler { call, result ->
+            if (call.method == "shareText") {
+                val text = call.argument<String>("text")
+                if (text.isNullOrBlank()) { result.error("EMPTY_TEXT", "لا يوجد نص للمشاركة.", null); return@setMethodCallHandler }
+                try {
+                    val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                    startActivity(Intent.createChooser(intent, "حفظ المعرّف أو مشاركته"))
+                    result.success(null)
+                } catch (error: Exception) { result.error("SHARE_FAILED", "تعذرت المشاركة.", null) }
+                return@setMethodCallHandler
+            }
             if (call.method != "saveCertificate") {
                 result.notImplemented()
                 return@setMethodCallHandler

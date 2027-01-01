@@ -6,6 +6,11 @@ import 'sheikh_content_screens.dart';
 import 'sheikh_exams_screen.dart';
 import 'sheikh_students_screen.dart';
 
+String _inquiryTime(Object? value) {
+  final parsed = DateTime.tryParse(value?.toString() ?? '');
+  return parsed == null ? '' : parsed.toLocal().toIso8601String().substring(0, 16).replaceFirst('T', ' ');
+}
+
 class SheikhPortalScreen extends StatefulWidget {
   const SheikhPortalScreen({super.key, required this.api});
 
@@ -25,6 +30,7 @@ class _SheikhPortalScreenState extends State<SheikhPortalScreen> {
   bool hidePassword = true;
   Map<String, dynamic>? dashboard;
   List<dynamic> inquiries = const [];
+  Map<String, dynamic> inquiryStats = const {};
   List<dynamic> support = const [];
 
   bool get loggedIn => adminToken.isNotEmpty;
@@ -71,12 +77,14 @@ class _SheikhPortalScreenState extends State<SheikhPortalScreen> {
         widget.api.adminDashboard(adminToken),
         widget.api.adminInquiries(adminToken),
         widget.api.adminSupport(adminToken),
+        widget.api.inquiryStats(adminToken).onError<ApiException>((error, _) => <String, dynamic>{}),
       ]);
       if (!mounted) return;
       setState(() {
         dashboard = Map<String, dynamic>.from(values[0] as Map);
         inquiries = List<dynamic>.from(values[1] as List);
         support = List<dynamic>.from(values[2] as List);
+        inquiryStats = Map<String, dynamic>.from(values[3] as Map);
         error = null;
       });
     } on ApiException catch (exception) {
@@ -189,8 +197,10 @@ class _SheikhPortalScreenState extends State<SheikhPortalScreen> {
                   ),
                   _InquiriesTab(
                     items: inquiries,
+                    stats: inquiryStats,
                     onRefresh: _refresh,
                     onAnswer: _answerInquiry,
+                    onFollowups: _inquiryFollowups,
                   ),
                   _SupportTab(
                     items: support,
@@ -388,6 +398,49 @@ class _SheikhPortalScreenState extends State<SheikhPortalScreen> {
     } finally {
       answer.dispose();
     }
+  }
+
+  Future<void> _inquiryFollowups(Map<String, dynamic> item) async {
+    final id = int.parse(item['id'].toString());
+    List<dynamic> messages;
+    try { messages = await widget.api.adminInquiryFollowups(adminToken, id); }
+    on ApiException catch (exception) { if (mounted) setState(() => error = exception.message); return; }
+    if (!mounted) return;
+    final reply = TextEditingController();
+    var sendingReply = false;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setDialogState) => AlertDialog(
+        title: Text('متابعة السؤال ${item['id']}'),
+        content: SizedBox(width: double.maxFinite, child: SingleChildScrollView(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            if (messages.isEmpty) const Text('لا توجد تعقيبات بعد.'),
+            for (final raw in messages) ...[
+              Text((raw as Map)['author'] == 'sheikh' ? 'رد الشيخ' : 'تعقيب السائل', style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(raw['message']?.toString() ?? '', style: const TextStyle(height: 1.6)),
+              if (_inquiryTime(raw['created_at']).isNotEmpty) Text(_inquiryTime(raw['created_at']), textDirection: TextDirection.ltr, style: const TextStyle(color: Color(0xFF617986), fontSize: 12)),
+              const Divider(),
+            ],
+            TextField(controller: reply, minLines: 3, maxLines: 6, maxLength: 4000, decoration: const InputDecoration(labelText: 'رد خاص على التعقيب')),
+          ]))),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق')),
+          FilledButton(onPressed: sendingReply ? null : () async {
+            final value = reply.text.trim();
+            if (value.length < 2) return;
+            setDialogState(() => sendingReply = true);
+            try {
+              final fresh = await widget.api.adminInquiryFollowups(adminToken, id, message: value);
+              if (!dialogContext.mounted) return;
+              setDialogState(() { messages = fresh; reply.clear(); });
+            } on ApiException catch (exception) {
+              if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text(exception.message)));
+            } finally {
+              if (dialogContext.mounted) setDialogState(() => sendingReply = false);
+            }
+          }, child: const Text('إرسال الرد'))],
+      ),
+    ));
+    reply.dispose();
+    if (mounted) await _refresh(showSpinner: false);
   }
 
   Future<void> _answerSupport(Map<String, dynamic> item) async {
@@ -737,13 +790,17 @@ class _AdminDestination extends StatelessWidget {
 class _InquiriesTab extends StatelessWidget {
   const _InquiriesTab({
     required this.items,
+    required this.stats,
     required this.onRefresh,
     required this.onAnswer,
+    required this.onFollowups,
   });
 
   final List<dynamic> items;
+  final Map<String, dynamic> stats;
   final Future<void> Function() onRefresh;
   final Future<void> Function(Map<String, dynamic>) onAnswer;
+  final Future<void> Function(Map<String, dynamic>) onFollowups;
 
   @override
   Widget build(BuildContext context) => RefreshIndicator(
@@ -752,6 +809,15 @@ class _InquiriesTab extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(18),
       children: [
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          Chip(label: Text('الإجمالي: ${stats['total'] ?? '—'}')),
+          Chip(label: Text('أُجيب: ${stats['answered'] ?? '—'}')),
+          Chip(label: Text('نسبة الإجابة: ${(stats['total'] is num && stats['total'] > 0 && stats['answered'] is num) ? '${(100 * stats['answered'] / stats['total']).round()}٪' : '—'}')),
+          Chip(label: Text('بانتظار الإجابة: ${stats['pending'] ?? '—'}')),
+          Chip(label: Text('منشور: ${stats['published'] ?? '—'}')),
+          Chip(label: Text('تعقيبات تنتظر الرد: ${stats['pendingFollowups'] ?? '—'}')),
+        ]),
+        const SizedBox(height: 12),
         if (items.isEmpty)
           const _SheikhEmpty(text: 'لا توجد أسئلة واردة.')
         else
@@ -771,11 +837,13 @@ class _InquiriesTab extends StatelessWidget {
                           text: answered ? 'تمت الإجابة' : 'جديد',
                           success: answered,
                         ),
-                        const Spacer(),
-                        Text(item['topic_name']?.toString() ?? 'سؤال شرعي'),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text('سؤال ${item['id']} · ${item['topic_name'] ?? 'سؤال شرعي'}', textAlign: TextAlign.end)),
                       ],
                     ),
                     const SizedBox(height: 12),
+                    if (item['followup_pending'] == true)
+                      const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('تعقيب جديد ينتظر ردك', style: TextStyle(color: Color(0xFF965E00), fontWeight: FontWeight.bold))),
                     Text(
                       item['question']?.toString() ?? '',
                       style: const TextStyle(
@@ -794,6 +862,7 @@ class _InquiriesTab extends StatelessWidget {
                       icon: const Icon(Icons.edit_note_rounded),
                       label: Text(answered ? 'تعديل الجواب' : 'كتابة الجواب'),
                     ),
+                    TextButton.icon(onPressed: () => onFollowups(item), icon: const Icon(Icons.forum_outlined), label: const Text('التعقيبات الخاصة')),
                   ],
                 ),
               ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_config.dart';
 import '../app_controller.dart';
@@ -6,7 +7,13 @@ import '../services/api_client.dart';
 import 'book_reader_screen.dart';
 import 'certificate_screen.dart';
 import 'exam_screen.dart';
+import 'published_answer_card.dart';
 import 'sheikh_portal_screen.dart';
+
+String _inquiryTime(Object? value) {
+  final parsed = DateTime.tryParse(value?.toString() ?? '');
+  return parsed == null ? '' : parsed.toLocal().toIso8601String().substring(0, 16).replaceFirst('T', ' ');
+}
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.controller});
@@ -710,6 +717,37 @@ class _StudentInfoTab extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const Text('احتفظ بمعرّفك', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+                const SizedBox(height: 6),
+                const Text('انسخ المعرّف وأرسله إلى نفسك في Telegram أو WhatsApp، لتستعيد الدخول بعد حذف التطبيق أو تغيير الهاتف. إذا فقدته، اطلبه من الشيخ.', style: TextStyle(height: 1.6)),
+                const SizedBox(height: 12),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  OutlinedButton.icon(onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: student['code']?.toString() ?? ''));
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ المعرّف')));
+                  }, icon: const Icon(Icons.copy), label: const Text('نسخ المعرّف')),
+                  OutlinedButton.icon(onPressed: () async {
+                    try {
+                      await const MethodChannel('com.manara.manara_app/files').invokeMethod<void>('shareText', {'text': 'معرّفي في برنامج القراءة الفردية: ${student['code'] ?? ''}\nhttps://manara-cloud-preview.pages.dev/'});
+                    } on PlatformException {
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذرت المشاركة. يمكنك نسخ المعرّف.')));
+                    } on MissingPluginException {
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('المشاركة غير متاحة هنا. يمكنك نسخ المعرّف.')));
+                    }
+                  }, icon: const Icon(Icons.share_outlined), label: const Text('مشاركة المعرّف')),
+                  TextButton(onPressed: () async {
+                    await Clipboard.setData(const ClipboardData(text: 'https://manara-cloud-preview.pages.dev/'));
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ رابط المنصة')));
+                  }, child: const Text('نسخ رابط المنصة')),
+                ]),
+              ]),
             ),
           ),
           const SizedBox(height: 16),
@@ -1469,6 +1507,10 @@ class _AskSheikhPageState extends State<_AskSheikhPage> {
   int? topicId;
   String gender = 'man';
   bool sending = false;
+  bool loadingAnswers = false;
+  bool? hasMoreAnswers;
+  int? answersOffset;
+  final List<dynamic> olderAnswers = [];
 
   @override
   void dispose() {
@@ -1482,7 +1524,7 @@ class _AskSheikhPageState extends State<_AskSheikhPage> {
         ? List<dynamic>.from(widget.controller.home!['topics'] as List)
         : const [];
     final publicAnswers = widget.controller.home?['answers'] is List
-        ? List<dynamic>.from(widget.controller.home!['answers'] as List)
+        ? [...List<dynamic>.from(widget.controller.home!['answers'] as List), ...olderAnswers]
         : const [];
     return _PageBody(
       children: [
@@ -1498,6 +1540,7 @@ class _AskSheikhPageState extends State<_AskSheikhPage> {
               children: [
                 DropdownButtonFormField<int>(
                   initialValue: topicId,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'باب السؤال'),
                   items: topics.map((raw) {
                     final topic = Map<String, dynamic>.from(raw as Map);
@@ -1533,6 +1576,7 @@ class _AskSheikhPageState extends State<_AskSheikhPage> {
                   controller: question,
                   minLines: 4,
                   maxLines: 8,
+                  maxLength: 2000,
                   decoration: const InputDecoration(
                     labelText: 'اكتب سؤالك',
                     alignLabelWithHint: true,
@@ -1575,6 +1619,8 @@ class _AskSheikhPageState extends State<_AskSheikhPage> {
             final item = Map<String, dynamic>.from(raw as Map);
             final answer = item['answer']?.toString() ?? '';
             final answered = answer.isNotEmpty;
+            final thread = item['messages'] as List? ?? const [];
+            final pendingFollowup = thread.isNotEmpty && (thread.last as Map)['author'] == 'visitor';
             return Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Card(
@@ -1593,13 +1639,16 @@ class _AskSheikhPageState extends State<_AskSheikhPage> {
                               ),
                             ),
                           ),
-                          Text(
-                            answered ? 'تم الرد' : 'بانتظار الرد',
-                            style: TextStyle(
-                              color: answered
-                                  ? const Color(0xFF167451)
-                                  : const Color(0xFF8A5B00),
-                              fontWeight: FontWeight.w800,
+                          Flexible(
+                            child: Text(
+                              pendingFollowup ? 'تعقيب بانتظار الرد' : answered ? 'تم الرد' : 'بانتظار الرد',
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: answered && !pendingFollowup
+                                    ? const Color(0xFF167451)
+                                    : const Color(0xFF8A5B00),
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ],
@@ -1622,6 +1671,19 @@ class _AskSheikhPageState extends State<_AskSheikhPage> {
                         ),
                         const SizedBox(height: 6),
                         Text(answer, style: const TextStyle(height: 1.65)),
+                        for (final rawMessage in thread) ...[
+                          const Divider(height: 24),
+                          Text((rawMessage as Map)['author'] == 'sheikh' ? 'رد الشيخ' : 'تعقيبك', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          Text(rawMessage['message']?.toString() ?? '', style: const TextStyle(height: 1.65)),
+                          if (_inquiryTime(rawMessage['created_at']).isNotEmpty) Text(_inquiryTime(rawMessage['created_at']), textDirection: TextDirection.ltr, style: const TextStyle(color: Color(0xFF617986), fontSize: 12)),
+                        ],
+                        const SizedBox(height: 10),
+                        if ((item['followupToken']?.toString() ?? '').isNotEmpty)
+                          OutlinedButton.icon(
+                            onPressed: widget.controller.online && !sending ? () => _followup(item) : null,
+                            icon: const Icon(Icons.reply), label: const Text('التعقيب على جواب الشيخ'))
+                        else
+                          const Text('هذا سؤال قديم لا يملك رمز متابعة خاصًا. يمكن إرسال سؤال جديد للمتابعة.', style: TextStyle(color: Color(0xFF617986))),
                       ],
                     ],
                   ),
@@ -1636,42 +1698,54 @@ class _AskSheikhPageState extends State<_AskSheikhPage> {
             subtitle: 'مختارات عامة من أسئلة البرنامج',
           ),
           const SizedBox(height: 12),
-          ...publicAnswers.take(8).map((raw) {
+          ...publicAnswers.map((raw) {
             final item = Map<String, dynamic>.from(raw as Map);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: ExpansionTile(
-                tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                backgroundColor: Colors.white,
-                collapsedBackgroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                collapsedShape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                title: Text(
-                  item['question']?.toString() ?? 'سؤال',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(item['topic_name']?.toString() ?? ''),
-                children: [
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      item['answer']?.toString() ?? '',
-                      style: const TextStyle(height: 1.65),
-                    ),
-                  ),
-                ],
-              ),
-            );
+            return PublishedAnswerCard(item: item);
           }),
+          if (hasMoreAnswers ?? publicAnswers.length >= 60)
+            OutlinedButton.icon(onPressed: loadingAnswers || !widget.controller.online ? null : () => _loadMoreAnswers(publicAnswers),
+              icon: loadingAnswers ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.expand_more),
+              label: const Text('عرض المزيد من الإجابات')),
         ],
       ],
     );
+  }
+
+  Future<void> _loadMoreAnswers(List<dynamic> current) async {
+    setState(() => loadingAnswers = true);
+    try {
+      final page = await widget.controller.api.publicAnswers(answersOffset ?? current.length);
+      final existing = current.map((raw) => (raw as Map)['public_code']).toSet();
+      if (!mounted) return;
+      setState(() {
+        final items = page['answers'] as List? ?? const [];
+        answersOffset = (answersOffset ?? current.length) + items.length;
+        olderAnswers.addAll(items.where((raw) => existing.add((raw as Map)['public_code'])));
+        hasMoreAnswers = page['hasMore'] == true;
+      });
+    } on ApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    } finally { if (mounted) setState(() => loadingAnswers = false); }
+  }
+
+  Future<void> _followup(Map<String, dynamic> item) async {
+    final text = TextEditingController();
+    final accepted = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('التعقيب على جواب الشيخ'),
+      content: TextField(controller: text, minLines: 3, maxLines: 8, maxLength: 2000,
+        decoration: const InputDecoration(labelText: 'تعقيب خاص للشيخ', alignLabelWithHint: true)),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('إرسال'))],
+    ));
+    final message = text.text.trim();
+    text.dispose();
+    if (accepted != true || !mounted) return;
+    if (message.length < 2) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اكتب تعقيبًا واضحًا.'))); return; }
+    setState(() => sending = true);
+    final error = await widget.controller.sendInquiryFollowup(item, message);
+    if (!mounted) return;
+    setState(() => sending = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? 'أُرسل تعقيبك إلى الشيخ.')));
   }
 
   Future<void> _send(List<dynamic> topics) async {
@@ -1719,7 +1793,7 @@ class _AskSheikhPageState extends State<_AskSheikhPage> {
         ),
         title: const Text('تم إرسال السؤال بسرية'),
         content: SelectableText(
-          'رمز المتابعة: $code\nسيظهر جواب الشيخ هنا بعد الرد.',
+          'رمز المتابعة: $code\nسيظهر جواب الشيخ هنا بعد الرد. رمز التعقيب الخاص محفوظ على هذا الجهاز؛ قد تفقد إمكانية التعقيب على السؤال إذا حذفت التطبيق.',
         ),
         actions: [
           FilledButton(

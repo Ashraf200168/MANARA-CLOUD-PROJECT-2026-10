@@ -13,7 +13,7 @@ $state = [ordered]@{
   status = 'RUNNING'
   startedAt = [DateTimeOffset]::Now.ToString('o')
   completedAt = $null
-  appVersion = '1.5.1'
+  appVersion = $null
   backup = $null
   sourceCommit = $null
   encryptedBackupCommit = $null
@@ -60,8 +60,13 @@ try {
   }
   New-Item -ItemType Directory -Force -Path $statusRoot | Out-Null
   Save-UploadState
-  $apk = Join-Path $projectRoot 'release\Manara-App-v1.5.1-question-editor-roadmap-arm64.apk'
-  if (-not (Test-Path -LiteralPath $apk)) { throw 'The verified v1.5.1 APK is missing. Run FINALIZE-MANARA-APK.cmd first.' }
+  $release = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'release') -Filter 'Manara-App-v*.apk' -File |
+    Where-Object { $_.Name -match '^Manara-App-v\d+\.\d+\.\d+-.*\.apk$' } |
+    Sort-Object @{ Expression = { if ($_.Name -match '^Manara-App-v(\d+\.\d+\.\d+)-') { [version]$Matches[1] } }; Descending = $true }, @{ Expression = { $_.LastWriteTimeUtc }; Descending = $true } |
+    Select-Object -First 1
+  if (-not $release) { throw 'No curated Manara release APK is available.' }
+  $apk = $release.FullName
+  $state.appVersion = ([regex]::Match($release.Name, '^Manara-App-v(\d+\.\d+\.\d+)-')).Groups[1].Value
   $apkHash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash
   $recordedApkHash = ((Get-Content -LiteralPath "$apk.sha256.txt" -Raw).Trim() -split '\s+')[0]
   if ($apkHash -ne $recordedApkHash) { throw 'The APK checksum does not match.' }
@@ -81,14 +86,14 @@ try {
   $state.status = 'BACKUP_CREATED'
   Save-UploadState
 
-  Write-Host '[2/3] Uploading the current source, documentation, and v1.5.1 APK to GitHub main...'
+  Write-Host "[2/3] Uploading the current source, documentation, and v$($state.appVersion) APK to GitHub main..."
   & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $projectRoot 'SYNC-MANARA-PUBLIC-GITHUB.ps1')
   if ($LASTEXITCODE -ne 0) { throw 'The backup is safe locally, but the source/APK upload failed.' }
   $head = Read-Git -GitArgs @('rev-parse', 'HEAD')
   $remote = Read-Git -GitArgs @('ls-remote', '--heads', 'origin', 'main')
   $remoteHead = ($remote -split '\s+')[0]
   if ($remoteHead -ne $head) { throw 'The remote main branch did not confirm the uploaded commit.' }
-  $remoteHashText = Read-Git -GitArgs @('show', "${head}:release/Manara-App-v1.5.1-question-editor-roadmap-arm64.apk.sha256.txt")
+  $remoteHashText = Read-Git -GitArgs @('show', "${head}:release/$($release.Name).sha256.txt")
   if (($remoteHashText -split '\s+')[0] -ne $apkHash) { throw 'The uploaded APK checksum was not confirmed in the commit.' }
   $state.sourceCommit = $head
   $state.status = 'SOURCE_UPLOADED'
@@ -106,7 +111,7 @@ try {
   $state.completedAt = [DateTimeOffset]::Now.ToString('o')
   Save-UploadState
   Write-Host 'MANARA BACKUP AND GITHUB UPDATE COMPLETED SUCCESSFULLY' -ForegroundColor Green
-  Write-Host 'main: latest source, documentation, and v1.5.1 APK'
+  Write-Host "main: latest source, documentation, and v$($state.appVersion) APK"
   Write-Host "encrypted-backup: $([IO.Path]::GetFileName($last.archive))"
   Write-Host 'Both remote checksums have been verified.'
   exit 0

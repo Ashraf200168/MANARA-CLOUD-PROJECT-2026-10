@@ -35,7 +35,11 @@ class ManaraApp extends StatelessWidget {
         useMaterial3: true,
         colorScheme: colorScheme,
         scaffoldBackgroundColor: const Color(0xFFF2F8FB),
-        fontFamilyFallback: const ['Noto Sans Arabic', 'Arial'],
+        fontFamilyFallback: const ['Noto Naskh Arabic', 'Noto Sans Arabic', 'Arial'],
+        textTheme: Theme.of(context).textTheme.apply(
+          bodyColor: const Color(0xFF173E52),
+          displayColor: const Color(0xFF123E59),
+        ),
         appBarTheme: const AppBarTheme(
           backgroundColor: navy,
           foregroundColor: Colors.white,
@@ -59,6 +63,7 @@ class ManaraApp extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             borderSide: const BorderSide(color: Color(0xFFCADCE5)),
           ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(

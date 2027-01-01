@@ -25,6 +25,7 @@ class ApiClient {
     String method = 'GET',
     Map<String, dynamic>? body,
     String? bearerToken,
+    Map<String, String>? extraHeaders,
   }) async {
     final uri = Uri.parse('${AppConfig.apiBase}$path');
     final headers = <String, String>{
@@ -33,6 +34,7 @@ class ApiClient {
       if (body != null) 'Content-Type': 'application/json',
       if ((bearerToken ?? token).isNotEmpty)
         'Authorization': 'Bearer ${bearerToken ?? token}',
+      ...?extraHeaders,
     };
 
     try {
@@ -182,6 +184,25 @@ class ApiClient {
         await _request('/api/public/inquiries/${Uri.encodeComponent(code)}')
             as Map,
       );
+
+  Future<Map<String, dynamic>> publicAnswers(int offset) async => Map<String, dynamic>.from(
+    await _request('/api/public/answers?offset=$offset') as Map);
+
+  Future<List<dynamic>> inquiryFollowups(String code, String capability, {String? message}) async {
+    final response = await _request('/api/public/inquiries/${Uri.encodeComponent(code)}/followups',
+      method: message == null ? 'GET' : 'POST', body: message == null ? null : {'message': message},
+      extraHeaders: {'X-Manara-Inquiry-Token': capability});
+    return List<dynamic>.from((response as Map)['messages'] as List? ?? const []);
+  }
+
+  Future<Map<String, dynamic>> inquiryStats(String adminToken) async => Map<String, dynamic>.from(
+    await _request('/api/admin/inquiry-stats', bearerToken: adminToken) as Map);
+
+  Future<List<dynamic>> adminInquiryFollowups(String adminToken, int id, {String? message}) async {
+    final response = await _request('/api/admin/inquiries/$id/followups', bearerToken: adminToken,
+      method: message == null ? 'GET' : 'POST', body: message == null ? null : {'message': message});
+    return List<dynamic>.from((response as Map)['messages'] as List? ?? const []);
+  }
 
   Future<Map<String, dynamic>> adminLogin(
     String username,

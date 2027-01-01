@@ -131,6 +131,16 @@ async function downloadStorageObject(path) {
 const probe = await client.from('students').select('id', { count: 'exact', head: true });
 if (probe.error) throw new Error(`Supabase connection failed: ${probe.error.message}`);
 
+// Remain compatible with the currently deployed schema until the follow-up
+// migration is installed. Never ignore permission or network failures.
+const followupProbe = await client.from('inquiry_followups').select('id', { count: 'exact', head: true });
+if (!followupProbe.error) tableDefinitions.push(['inquiry_followups', 'id']);
+else if (['PGRST205', '42P01'].includes(followupProbe.error.code)) {
+  const schemaProbe = await client.from('inquiries').select('followup_token_hash', { count: 'exact', head: true });
+  if (!schemaProbe.error) throw new Error('Follow-up schema is installed, but its table is unavailable. Refusing an incomplete backup.');
+  if (!['PGRST204', '42703'].includes(schemaProbe.error.code)) throw new Error(`inquiry schema check: ${schemaProbe.error.message}`);
+} else throw new Error(`inquiry_followups check: ${followupProbe.error.message}`);
+
 const tables = {};
 for (const [table, orderColumn] of tableDefinitions) {
   tables[table] = await exportTable(table, orderColumn);

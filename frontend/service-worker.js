@@ -1,11 +1,11 @@
-const CACHE_VERSION = 'manara-pwa-v1';
+const CACHE_VERSION = 'manara-pwa-v2';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = '/offline.html';
 const APP_SHELL = [
   OFFLINE_URL,
-  '/styles.css?v=1.8.4',
-  '/app.js?v=cloud-baseline',
-  '/api-client.js',
+  '/styles.css?v=1.10.0',
+  '/app.js?v=1.10.0',
+  '/api-client.js?v=1.10.0',
   '/cloud-config.js',
   '/assets/reading-program-logo.jpg?v=1.8.4',
   '/assets/pwa/icon-192.png',

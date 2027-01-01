@@ -390,3 +390,7 @@ footer{grid-template-columns:1fr auto}
 .pwa-install-banner .icon-button{width:38px;height:38px;min-width:38px}
 @media(max-width:680px){.pwa-install-banner{grid-template-columns:auto minmax(0,1fr) auto;margin:-4px 0 20px;padding:14px}.pwa-install-banner>img{width:52px;height:52px;border-radius:15px}.pwa-install-banner .button{grid-column:1/4;width:100%}.pwa-install-banner .icon-button{position:absolute;top:8px;left:8px}.pwa-install-copy{padding-left:30px}}
 @media(display-mode:standalone){.pwa-install-banner{display:none!important}body{overscroll-behavior-y:contain}.public-header{padding-top:env(safe-area-inset-top)}}
+.answer-item p,.followup-messages p,.admin-followups p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-followups,.followup-form { margin-top: 1rem; }
+.admin-followups textarea,.followup-form textarea { width: 100%; min-height: 90px; }
+#morePublishedAnswers[hidden] { display: none !important; }

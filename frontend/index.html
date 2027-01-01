@@ -13,11 +13,11 @@
   <link rel="icon" type="image/jpeg" href="/assets/reading-program-logo.jpg?v=1.8.4">
   <link rel="apple-touch-icon" href="/assets/pwa/apple-touch-icon.png?v=1">
   <link rel="manifest" href="/manifest.webmanifest?v=1">
-  <link rel="stylesheet" href="/styles.css?v=1.8.4">
+  <link rel="stylesheet" href="/styles.css?v=1.10.0">
   <script src="/cloud-config.js"></script>
-  <script src="/api-client.js"></script>
+  <script src="/api-client.js?v=1.10.0"></script>
   <script defer src="/pwa.js?v=1"></script>
-  <script type="module" src="/app.js?v=cloud-baseline"></script>
+  <script type="module" src="/app.js?v=1.10.0"></script>
 </head>
 <body>
   <div class="page-pattern" aria-hidden="true"></div>
@@ -68,7 +68,7 @@
         <form id="askForm" class="panel question-form"><fieldset class="topic-fieldset"><legend>١. اختر باب السؤال</legend><div id="topicsGrid" class="topic-doors"><div class="muted">جارٍ تحميل الأبواب…</div></div></fieldset><fieldset class="gender-fieldset"><legend>٢. حدِّد صفة السائل</legend><div class="gender-choice"><label><input type="radio" name="gender" value="man" required><span>رجل</span></label><label><input type="radio" name="gender" value="woman"><span>امرأة</span></label></div></fieldset><label>٣. اكتب السؤال<textarea id="questionText" maxlength="2000" required placeholder="اكتب سؤالك بوضوح…"></textarea></label><button class="button gold" type="submit">إرسال السؤال بأمان</button><p id="askMessage" class="form-message"></p></form>
         <div class="panel lookup"><h3>متابعة إجابة سابقة</h3><p>احتفظ بالرمز الذي يظهر بعد الإرسال؛ إذ تدل بدايته على باب السؤال وصفة السائل.</p><form id="lookupForm"><input id="lookupCode" placeholder="AQ-M-XXXXX-XXXXX" dir="ltr" required><button class="button primary">عرض الإجابة</button></form><div id="lookupResult"></div></div>
       </div>
-      <div class="public-answers"><h3>إجابات منشورة للفائدة</h3><div id="answerFilters" class="answer-filters"></div><div id="answersList" class="answer-list"></div></div>
+      <div class="public-answers"><h3>إجابات منشورة للفائدة</h3><div id="answerFilters" class="answer-filters"></div><div id="answersList" class="answer-list"></div><button id="morePublishedAnswers" class="button ghost" type="button" hidden>عرض المزيد من الإجابات</button></div>
     </section>
   </main>
   <footer><div class="brand"><span class="brand-mark small"><img src="/assets/reading-program-logo.jpg?v=1.8.4" alt=""></span><span><b id="footerTitle">برنامج القراءة الفردية</b><small>قراءة متأنية، وعلمٌ يُثمر عملًا</small></span></div><a class="sheikh-login" href="/admin"><span class="sheikh-login-icon" aria-hidden="true">↪</span><span><b>دخول الشيخ</b><small>لوحة الإدارة والمتابعة</small></span></a></footer>

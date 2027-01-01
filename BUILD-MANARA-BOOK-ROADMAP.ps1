@@ -1,27 +1,49 @@
 [CmdletBinding()]
-param([switch]$FinalizeOnly)
+param(
+  [switch]$FinalizeOnly,
+  [ValidatePattern('^\d+\.\d+\.\d+$')][string]$BuildName = '1.5.1',
+  [ValidateRange(1,999)][int]$BuildNumber = 8,
+  [ValidatePattern('^Manara-App-v[0-9A-Za-z.-]+-arm64\.apk$')][string]$ReleaseName = 'Manara-App-v1.5.1-question-editor-roadmap-arm64.apk'
+)
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $appRoot = Join-Path $projectRoot 'mobile\manara_app'
-$releaseName = 'Manara-App-v1.5.1-question-editor-roadmap-arm64.apk'
 $destination = Join-Path $projectRoot "release\$releaseName"
 . (Join-Path $projectRoot 'scripts\ApkReleaseTools.ps1')
 
 try {
   $flutterCommand = Get-Command flutter.bat -ErrorAction SilentlyContinue
-  $flutter = if ($flutterCommand) { $flutterCommand.Source } else { 'C:\flutter\bin\flutter.bat' }
+  $localFlutter = Join-Path $projectRoot '.tools\flutter-sdk\bin\flutter.bat'
+  $flutter = if ($flutterCommand) { $flutterCommand.Source } elseif (Test-Path -LiteralPath $localFlutter) { $localFlutter } else { 'C:\flutter\bin\flutter.bat' }
   if (-not (Test-Path -LiteralPath $flutter)) { throw 'Flutter was not found. Add the existing Flutter bin folder to PATH.' }
+  # Flutter invokes Git internally. Trust only this SDK for this process and its
+  # children; do not alter the user's global Git configuration.
+  $flutterRoot = Split-Path -Parent (Split-Path -Parent (Resolve-Path -LiteralPath $flutter).Path)
+  $gitConfigCount = 0
+  if ($env:GIT_CONFIG_COUNT -and -not [int]::TryParse($env:GIT_CONFIG_COUNT, [ref]$gitConfigCount)) {
+    throw 'GIT_CONFIG_COUNT is not a valid number.'
+  }
+  if ($gitConfigCount -lt 0) { throw 'GIT_CONFIG_COUNT must not be negative.' }
+  [Environment]::SetEnvironmentVariable("GIT_CONFIG_KEY_$gitConfigCount", 'safe.directory', 'Process')
+  [Environment]::SetEnvironmentVariable("GIT_CONFIG_VALUE_$gitConfigCount", ($flutterRoot -replace '\\', '/'), 'Process')
+  $env:GIT_CONFIG_COUNT = [string]($gitConfigCount + 1)
   $studioJava = Join-Path $env:ProgramFiles 'Android\Android Studio\jbr'
   if (Test-Path -LiteralPath (Join-Path $studioJava 'bin\java.exe')) {
     $env:JAVA_HOME = $studioJava
     $env:Path = "$studioJava\bin;$env:Path"
+  } elseif (-not $env:JAVA_HOME -or -not (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME 'bin\java.exe'))) {
+    $java17 = Join-Path $env:ProgramFiles 'Java\jdk-17.0.4.1'
+    if (Test-Path -LiteralPath (Join-Path $java17 'bin\java.exe')) {
+      $env:JAVA_HOME = $java17
+      $env:Path = "$java17\bin;$env:Path"
+    }
   }
   # Use the original signing identity so the installed application can be upgraded.
   $projectAndroidHome = Join-Path $projectRoot '.android-home'
   $env:ANDROID_USER_HOME = if (Test-Path -LiteralPath (Join-Path $projectAndroidHome 'debug.keystore')) {
     $projectAndroidHome
   } else { Join-Path $env:USERPROFILE '.android' }
-  $env:GRADLE_USER_HOME = Join-Path $env:USERPROFILE '.gradle'
+  if (-not $env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME = Join-Path $env:USERPROFILE '.gradle' }
   $originalKey = Join-Path $env:ANDROID_USER_HOME 'debug.keystore'
   if (-not (Test-Path -LiteralPath $originalKey)) {
     throw 'The original Android signing key was not found. Build on the original PC to preserve app update compatibility.'
@@ -31,12 +53,12 @@ try {
     Write-Host '[1/3] Checking the app...'
     & $flutter analyze --no-pub
     if ($LASTEXITCODE -ne 0) { throw 'Flutter analysis failed.' }
-    & $flutter test --no-pub test/book_roadmap_test.dart test/question_editor_test.dart
-    if ($LASTEXITCODE -ne 0) { throw 'Roadmap or question editor screen tests failed.' }
+    & $flutter test --no-pub
+    if ($LASTEXITCODE -ne 0) { throw 'Flutter tests failed.' }
 
-    Write-Host '[2/3] Building Manara v1.5.1...'
+    Write-Host "[2/3] Building Manara v$BuildName..."
     $startedAt = [DateTime]::UtcNow
-    & $flutter build apk --release --target-platform android-arm64 --split-per-abi --no-pub --build-name 1.5.1 --build-number 8
+    & $flutter build apk --release --target-platform android-arm64 --split-per-abi --no-pub --build-name $BuildName --build-number $BuildNumber
     if ($LASTEXITCODE -ne 0) { throw 'Android APK build failed.' }
   }
   $builtApk = Join-Path $appRoot 'build\app\outputs\flutter-apk\app-arm64-v8a-release.apk'
@@ -55,13 +77,18 @@ try {
   $signer = Join-Path $buildTools.FullName 'lib\apksigner.jar'
   $javaExe = (Get-Command java.exe -ErrorAction Stop).Source
   $metadata = @(& (Join-Path $buildTools.FullName 'aapt2.exe') dump badging $builtApk 2>&1) -join "`n"
-  if ($LASTEXITCODE -ne 0 -or $metadata -notmatch "package: name='com.manara.manara_app' versionCode='2008' versionName='1.5.1'" -or $metadata -notmatch "native-code: 'arm64-v8a'") {
-    throw 'The completed APK is not Manara v1.5.1 arm64 (version code 2008). Rebuild the latest source.'
+  $versionCode = 2000 + $BuildNumber
+  $versionNamePattern = [regex]::Escape($BuildName)
+  if ($LASTEXITCODE -ne 0 -or $metadata -notmatch "package: name='com.manara.manara_app' versionCode='$versionCode' versionName='$versionNamePattern'" -or $metadata -notmatch "native-code: 'arm64-v8a'") {
+    throw "The completed APK is not Manara v$BuildName arm64 (version code $versionCode). Rebuild the latest source."
   }
-  $latestSource = @(Get-ChildItem -LiteralPath (Join-Path $appRoot 'lib') -Recurse -File; Get-Item -LiteralPath (Join-Path $appRoot 'pubspec.yaml')) |
+  $latestSource = @(Get-ChildItem -LiteralPath (Join-Path $appRoot 'lib') -Recurse -File; Get-ChildItem -LiteralPath (Join-Path $appRoot 'android\app\src\main') -Recurse -File; Get-Item -LiteralPath (Join-Path $appRoot 'pubspec.yaml')) |
     Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
   if ($FinalizeOnly -and $latestSource.LastWriteTimeUtc -gt (Get-Item -LiteralPath $builtApk).LastWriteTimeUtc) {
     throw 'The app source changed after this APK was built. Run BUILD-MANARA-APP.cmd to include the latest changes.'
+  }
+  if (-not $FinalizeOnly -and $latestSource.LastWriteTimeUtc -gt $startedAt) {
+    throw 'The app source changed during the build. Run the build again to verify the current source.'
   }
   $verifyArgs = @{ JavaExe = $javaExe; SignerJar = $signer }
   $null = Get-VerifiedApkSigner -ApkPath $builtApk @verifyArgs

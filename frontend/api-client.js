@@ -40,6 +40,9 @@
     if (data.adminToken) sessionStorage.setItem(ADMIN_TOKEN, data.adminToken);
     if (data.studentToken) localStorage.setItem(STUDENT_TOKEN, data.studentToken);
     if (data.registrationToken) localStorage.setItem(REGISTRATION_TOKEN, data.registrationToken);
+    if (path === '/api/public/inquiries' && data.code && data.followupToken) {
+      localStorage.setItem(`manara-inquiry-private-${data.code}`, data.followupToken);
+    }
     if (data.clearAdminToken) sessionStorage.removeItem(ADMIN_TOKEN);
     if (data.clearStudentToken) localStorage.removeItem(STUDENT_TOKEN);
     return data;
