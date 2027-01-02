@@ -1,0 +1,9 @@
+﻿{
+    "format":  "manara-public-encrypted-backup-v1",
+    "sourceName":  "manara-cloud-20270102-100002.mnbak",
+    "createdAt":  "2027-01-02T07:02:01.4879697Z",
+    "publishedAt":  "2027-01-02T07:02:07.3843464+00:00",
+    "bytes":  15672168,
+    "sha256":  "3BF19F2E7EF35A66DC977B3FD707C32BC17C70E31AE0FA84CA13CDA0EFAA1FD6",
+    "notice":  "Encrypted operational snapshot. The recovery passphrase is not stored in GitHub."
+}
